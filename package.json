@@ -1,0 +1,27 @@
+{
+  "name": "remitbridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RemitBridge: UAE -> India cross-border remittance coordination layer designed for NPCI Drunix",
+  "workspaces": [
+    "engine",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "test": "npm run build:engine && npm --workspace=engine run test && npm --workspace=backend run test",
+    "test:engine": "npm --workspace=engine run test",
+    "build:engine": "npm --workspace=engine run build",
+    "build": "npm --workspace=engine run build && npm --workspace=backend run build && npm --workspace=frontend run build",
+    "demo": "npm run build:engine && node scripts/start-demo.mjs",
+    "reset": "npx tsx scripts/reset.ts",
+    "seed": "npx tsx scripts/seed.ts",
+    "scenario": "npm run build:engine && npx tsx scripts/scenario-runner.ts",
+    "postinstall": "npm run build:engine"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

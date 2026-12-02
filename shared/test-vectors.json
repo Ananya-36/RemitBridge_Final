@@ -1,0 +1,135 @@
+{
+  "description": "Shared deterministic test vectors verified by both /engine (TypeScript) and /chaincode (Go)",
+  "mathVectors": [
+    {
+      "name": "standard_1000_aed",
+      "amountFils": 100000,
+      "feeFils": 1500,
+      "fxRateScaled": 228500,
+      "expectedNetFils": 98500,
+      "expectedPayoutPaise": 2250725
+    },
+    {
+      "name": "small_250_aed_with_fractional_rate",
+      "amountFils": 25000,
+      "feeFils": 500,
+      "fxRateScaled": 229125,
+      "expectedNetFils": 24500,
+      "expectedPayoutPaise": 561356
+    },
+    {
+      "name": "large_50000_aed",
+      "amountFils": 5000000,
+      "feeFils": 25000,
+      "fxRateScaled": 228750,
+      "expectedNetFils": 4975000,
+      "expectedPayoutPaise": 113803125
+    }
+  ],
+  "validHappyPath": [
+    { "action": "CreateRemittance", "org": "SenderBankMSP", "expectedState": "INITIATED" },
+    { "action": "SubmitComplianceAttestation", "org": "SenderBankMSP", "expectedState": "COMPLIANCE_CLEARED" },
+    { "action": "ValidateBeneficiary", "org": "IndiaBankMSP", "expectedState": "BENEFICIARY_VALIDATED" },
+    { "action": "LockFXRate", "org": "FxProviderMSP", "expectedState": "FX_LOCKED" },
+    { "action": "MarkFundsInTransit", "org": "SenderBankMSP", "expectedState": "FUNDS_IN_TRANSIT" },
+    { "action": "SettleRemittance", "org": "IndiaBankMSP", "expectedState": "SETTLED" },
+    { "action": "CreditBeneficiary", "org": "IndiaBankMSP", "expectedState": "CREDITED" }
+  ],
+  "negativeCases": [
+    {
+      "name": "settle_without_compliance_from_initiated",
+      "startState": "INITIATED",
+      "action": "SettleRemittance",
+      "org": "IndiaBankMSP",
+      "expectedError": "ERR_COMPLIANCE_MISSING"
+    },
+    {
+      "name": "lock_fx_without_beneficiary_validation",
+      "startState": "COMPLIANCE_CLEARED",
+      "action": "LockFXRate",
+      "org": "FxProviderMSP",
+      "expectedError": "ERR_BENEFICIARY_NOT_VALIDATED"
+    },
+    {
+      "name": "transit_without_fx_lock",
+      "startState": "BENEFICIARY_VALIDATED",
+      "action": "MarkFundsInTransit",
+      "org": "SenderBankMSP",
+      "expectedError": "ERR_FX_LOCK_MISSING"
+    },
+    {
+      "name": "settle_by_wrong_org_senderbank",
+      "startState": "FUNDS_IN_TRANSIT",
+      "action": "SettleRemittance",
+      "org": "SenderBankMSP",
+      "expectedError": "ERR_WRONG_ORG"
+    },
+    {
+      "name": "create_by_wrong_org_indiabank",
+      "startState": "NONE",
+      "action": "CreateRemittance",
+      "org": "IndiaBankMSP",
+      "expectedError": "ERR_WRONG_ORG"
+    },
+    {
+      "name": "regulator_read_only_write_attempt",
+      "startState": "INITIATED",
+      "action": "ValidateBeneficiary",
+      "org": "RegulatorObserverMSP",
+      "expectedError": "ERR_WRONG_ORG"
+    },
+    {
+      "name": "expired_fx_lock_rejected_on_settle",
+      "startState": "FUNDS_IN_TRANSIT",
+      "action": "SettleRemittance",
+      "org": "IndiaBankMSP",
+      "expiredFx": true,
+      "expectedError": "ERR_FX_LOCK_EXPIRED"
+    },
+    {
+      "name": "expired_fx_lock_rejected_on_transit",
+      "startState": "FX_LOCKED",
+      "action": "MarkFundsInTransit",
+      "org": "SenderBankMSP",
+      "expiredFx": true,
+      "expectedError": "ERR_FX_LOCK_EXPIRED"
+    },
+    {
+      "name": "expired_passport_rejected",
+      "startState": "INITIATED",
+      "action": "SubmitComplianceAttestation",
+      "org": "SenderBankMSP",
+      "expiredPassport": true,
+      "expectedError": "ERR_PASSPORT_EXPIRED"
+    },
+    {
+      "name": "tampered_passport_signature_rejected",
+      "startState": "INITIATED",
+      "action": "SubmitComplianceAttestation",
+      "org": "SenderBankMSP",
+      "tamperedSignature": true,
+      "expectedError": "ERR_PASSPORT_INVALID_SIG"
+    },
+    {
+      "name": "double_credit_rejected",
+      "startState": "CREDITED",
+      "action": "CreditBeneficiary",
+      "org": "IndiaBankMSP",
+      "expectedError": "ERR_ALREADY_CREDITED"
+    },
+    {
+      "name": "refund_after_credit_rejected",
+      "startState": "CREDITED",
+      "action": "RefundRemittance",
+      "org": "SenderBankMSP",
+      "expectedError": "ERR_ALREADY_CREDITED"
+    },
+    {
+      "name": "credit_without_settlement_rejected",
+      "startState": "FUNDS_IN_TRANSIT",
+      "action": "CreditBeneficiary",
+      "org": "IndiaBankMSP",
+      "expectedError": "ERR_INVALID_TRANSITION"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+flowchart LR
+  subgraph UI["React + Vite + Tailwind UI"]
+    S["Sender Bank Role"]
+    I["India Bank Console"]
+    F["FX Provider Console"]
+    R["Regulator Audit & Inspector"]
+  end
+
+  subgraph BE["Node.js + Express Backend"]
+    API["REST API + SSE Stream"]
+    AD["Simulated External Adapters\n(FxAdapter, NpciAdapter, ComplianceAdapter)"]
+    LA{"LedgerAdapter\n(LEDGER_MODE)"}
+  end
+
+  subgraph SIM["LEDGER_MODE=simulated (Active Default)"]
+    ENG["/engine TypeScript Engine\n- Enforced 7-state machine\n- Ed25519 Passport verification\n- Hash-chained blocks\n- Org-scoped PDC store"]
+  end
+
+  subgraph DRUNIX["LEDGER_MODE=drunix (Wired Stub / Target Deployment)"]
+    GW["DrunixGatewayLedger\n(@hyperledger/fabric-gateway)"]
+    LP["Drunix Lite & Committing Peers\n+ Stateless Validation Service"]
+    CC["/chaincode Go Smart Contract\n(fabric-contract-api-go)"]
+    DB["YugabyteDB State DB (Option)\n+ KeyDB Private Data Transient Store"]
+  end
+
+  UI --> API
+  API --> AD
+  API --> LA
+  LA -->|default| ENG
+  LA -->|when connected| GW
+  GW --> LP --> CC --> DB
