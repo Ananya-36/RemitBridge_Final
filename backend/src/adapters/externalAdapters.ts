@@ -1,4 +1,5 @@
 import {
+  ChaincodeError,
   canonicalJson,
   computePayoutPaise,
   sha256Hex,
@@ -35,7 +36,9 @@ export interface FxQuote {
  * Generates AED -> INR quotes using deterministic integer minor-unit arithmetic.
  */
 export class FxAdapter {
-  public quote(amountFils: number, nowMs: number, ttlSeconds = 120): FxQuote {
+  private quotes = new Map<string, FxQuote>();
+
+  public quote(amountFils: number, nowMs: number, ttlSeconds = 900): FxQuote {
     const corridorRailFeeFils = 500; // 5.00 AED flat rail fee
     const fxSpreadFeeFils = Math.max(200, Math.floor((amountFils * 35) / 10000)); // 0.35% spread
     const totalFeeFils = Math.min(amountFils - 100, corridorRailFeeFils + fxSpreadFeeFils);
@@ -47,8 +50,8 @@ export class FxAdapter {
       fxRateScaled,
     );
 
-    const quoteId = `FXQ-${sha256Hex(`${amountFils}:${nowMs}`).slice(0, 8).toUpperCase()}`;
-    return {
+    const quoteId = `FXQ-${sha256Hex(`${amountFils}:${nowMs}:${Math.random()}`).slice(0, 8).toUpperCase()}`;
+    const quote: FxQuote = {
       simulated: true,
       adapter: 'FxAdapter',
       quoteId,
@@ -67,6 +70,18 @@ export class FxAdapter {
       expiresAt: nowMs + ttlSeconds * 1000,
       ttlSeconds,
     };
+    this.quotes.set(quoteId, quote);
+    return structuredClone(quote);
+  }
+
+  public getQuote(quoteId: string, nowMs: number, expectedAmountFils?: number): FxQuote {
+    const quote = this.quotes.get(quoteId);
+    if (!quote) throw new ChaincodeError('ERR_FX_QUOTE_MISMATCH', 'FX quote was not issued by this provider.');
+    if (quote.expiresAt <= nowMs) throw new ChaincodeError('ERR_FX_QUOTE_EXPIRED', 'FX quote has expired; request a new quote.');
+    if (expectedAmountFils !== undefined && quote.amountFils !== expectedAmountFils) {
+      throw new ChaincodeError('ERR_FX_QUOTE_MISMATCH', 'FX quote amount does not match the transfer.');
+    }
+    return structuredClone(quote);
   }
 }
 

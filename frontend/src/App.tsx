@@ -25,7 +25,7 @@ import { CompliancePassportCard } from './components/CompliancePassportCard';
 import { DemoControlsPanel } from './components/DemoControlsPanel';
 import { LedgerInspectorDrawer } from './components/LedgerInspectorDrawer';
 import { RegulatorAuditView } from './components/RegulatorAuditView';
-import { SendMoneyPanel } from './components/SendMoneyPanel';
+import { CustomerPortal, CustomerRequestInbox } from './components/CustomerWorkflow';
 import { TimelineStepper, type TimelineErrorBanner } from './components/TimelineStepper';
 import {
   formatAedFromFils,
@@ -60,6 +60,7 @@ export function App() {
   const [dark, setDark] = useState(true);
   const [activeOrg, setActiveOrg] = useState<OrgMSP>((sessionStorage.getItem('remitbridge-demo-org') as OrgMSP) || 'SenderBankMSP');
   const [authenticated, setAuthenticated] = useState(Boolean(getSessionToken()));
+  const [customerMode, setCustomerMode] = useState(false);
   const [showExplainer, setShowExplainer] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
@@ -135,9 +136,12 @@ export function App() {
 
   useEffect(() => {
     if (!authenticated) return;
-    api.getSession().then(({ org }) => {
-      setActiveOrg(org);
-      sessionStorage.setItem('remitbridge-demo-org', org);
+    api.getSession().then((session) => {
+      if (session.role === 'customer') { setCustomerMode(true); setLoading(false); return; }
+      setCustomerMode(false);
+      if (!session.org) throw new Error('Organisation session has no organisation.');
+      setActiveOrg(session.org);
+      sessionStorage.setItem('remitbridge-demo-org', session.org);
       refreshAll();
     }).catch(() => {
       setSessionToken(null);
@@ -149,7 +153,7 @@ export function App() {
 
   // SSE live updates
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || customerMode) return;
     const es = new EventSource(`/api/events?token=${encodeURIComponent(getSessionToken() ?? '')}`);
     es.addEventListener('state-updated', () => {
       refreshAll();
@@ -158,7 +162,7 @@ export function App() {
       refreshAll();
     });
     return () => es.close();
-  }, [authenticated, refreshAll]);
+  }, [authenticated, customerMode, refreshAll]);
 
   const selectedRemittance = useMemo(
     () => remittances.find((r) => r.remittanceId === selectedId) ?? null,
@@ -307,11 +311,17 @@ export function App() {
   const handleLogin = async (username: string, password: string) => {
     const session = await api.login(username, password);
     setSessionToken(session.token);
-    sessionStorage.setItem('remitbridge-demo-org', session.org);
-    setActiveOrg(session.org);
+    if (session.role === 'customer') {
+      setCustomerMode(true);
+    } else if (session.org) {
+      setCustomerMode(false);
+      sessionStorage.setItem('remitbridge-demo-org', session.org);
+      setActiveOrg(session.org);
+    }
     setAuthenticated(true);
     setLoading(true);
-    await refreshAll();
+    if (session.role !== 'customer') await refreshAll();
+    else setLoading(false);
   };
 
   const handleLogout = async () => {
@@ -319,11 +329,13 @@ export function App() {
     setSessionToken(null);
     sessionStorage.removeItem('remitbridge-demo-org');
     setAuthenticated(false);
+    setCustomerMode(false);
     setRemittances([]);
     setSelectedId(null);
   };
 
   if (!authenticated) return <LoginScreen onLogin={handleLogin} />;
+  if (customerMode) return <CustomerPortal onLogout={handleLogout} />;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
@@ -577,15 +589,7 @@ export function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left Column: Remittances Queue + Send Money */}
             <div className="lg:col-span-5 space-y-5">
-              {activeOrg === 'SenderBankMSP' && <SendMoneyPanel
-                profiles={profiles}
-                activeOrg={activeOrg}
-                onCreated={(id, txId, blockNum) => {
-                  setSelectedId(id);
-                  pushToast('success', 'Initiated', `${id} committed at Block #${blockNum} (${txId})`);
-                }}
-                onErrorToast={(title, msg) => pushToast('error', title, msg)}
-              />}
+              {activeOrg === 'SenderBankMSP' && <CustomerRequestInbox onAccepted={(id) => { setSelectedId(id); refreshAll(id); pushToast('success', 'Request accepted', `${id} was created from a customer-confirmed FX quote.`); }} />}
 
               {/* Remittance List */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">

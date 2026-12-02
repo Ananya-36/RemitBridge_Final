@@ -54,11 +54,11 @@ async function request<T>(path: string, opts?: RequestInit & { org?: OrgMSP }): 
 
 export const api = {
   login: (username: string, password: string) =>
-    request<{ token: string; org: OrgMSP; displayName: string }>('/api/auth/login', {
+    request<{ token: string; org?: OrgMSP; role?: 'customer'; displayName: string }>('/api/auth/login', {
       method: 'POST', body: JSON.stringify({ username, password }),
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
-  getSession: () => request<{ org: OrgMSP }>('/api/auth/me'),
+  getSession: () => request<{ role: 'org' | 'customer'; org?: OrgMSP; displayName: string }>('/api/auth/me'),
   getHealth: () => request<HealthStatus>('/api/health'),
   getProfiles: () => request<{ profiles: DemoProfile[] }>('/api/profiles'),
   getRemittances: () =>
@@ -83,11 +83,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ amountAed }),
     }),
-  createRemittance: (org: OrgMSP, body: { profileId: string; amountAed: number }) =>
-    request<{ result: RemittanceRecord; txId: string; blockNumber: number; quote: FxQuote }>(
-      '/api/remittances',
-      { method: 'POST', org, body: JSON.stringify(body) },
-    ),
+  getCustomerProfile: () => request<{ customerName: string; beneficiaryName: string; beneficiaryBank: string }>('/api/customer/profile'),
+  getCustomerRequests: () => request<{ requests: Array<{ requestId: string; clientRequestId: string; profileId: string; customerName: string; amountFils: number; quote: FxQuote; status: string; transferState?: string; createdAt: number; remittanceId?: string; rejectionReason?: string }> }>('/api/customer/requests'),
+  createCustomerRequest: (body: { amountAed: number; quoteId: string; clientRequestId: string }) => request<{ request: { requestId: string; status: string } }>('/api/customer/requests', { method: 'POST', body: JSON.stringify(body) }),
+  decideCustomerRequest: (id: string, decision: 'accept' | 'reject') => request(`/api/customer/requests/${encodeURIComponent(id)}/${decision}`, { method: 'POST', body: JSON.stringify({ reason: 'Sender Bank review declined this request.' }) }),
   attest: (id: string, org: OrgMSP, body?: { forceFresh?: boolean; forceFail?: boolean }) =>
     request<{ result: RemittanceRecord; adapterMeta: Record<string, unknown> }>(
       `/api/remittances/${encodeURIComponent(id)}/attest`,

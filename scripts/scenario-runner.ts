@@ -75,6 +75,7 @@ function createInProcessInvoker(): ApiInvoker {
   };
   return async (path, method = 'GET', body, org = 'SenderBankMSP') => {
     const accounts: Record<string, { username: string; password: string }> = {
+      Customer: { username: 'fatima.demo', password: 'FatimaCustomer2026!' },
       SenderBankMSP: { username: 'sender.demo', password: 'SenderUAE2026!' },
       IndiaBankMSP: { username: 'india.demo', password: 'IndiaBank2026!' },
       FxProviderMSP: { username: 'fx.demo', password: 'FxDesk2026!' },
@@ -92,6 +93,7 @@ async function resolveInvoker(): Promise<{ call: ApiInvoker; target: string }> {
     const tokens = new Map<string, string>();
     const call: ApiInvoker = async (path, method = 'GET', body, org = 'SenderBankMSP') => {
       const accounts: Record<string, { username: string; password: string }> = {
+        Customer: { username: 'fatima.demo', password: 'FatimaCustomer2026!' },
         SenderBankMSP: { username: 'sender.demo', password: 'SenderUAE2026!' },
         IndiaBankMSP: { username: 'india.demo', password: 'IndiaBank2026!' },
         FxProviderMSP: { username: 'fx.demo', password: 'FxDesk2026!' },
@@ -127,15 +129,14 @@ async function main() {
   console.log('1. [RESET] Seeded clean ledger state:', reset.json.seededRemittances.join(', '));
 
   // 1. Happy Path (manual step-by-step across all 3 active orgs)
-  const created = await call(
-    '/api/remittances',
-    'POST',
-    { profileId: 'fatima-rohan', amountAed: 1500 },
-    'SenderBankMSP',
-  );
-  assert.equal(created.status, 201);
-  const remId = created.json.result.remittanceId as string;
-  assert.equal(created.json.result.state, 'INITIATED');
+  const quote = await call('/api/quote', 'POST', { amountAed: 1500 }, 'Customer');
+  assert.equal(quote.status, 200);
+  const requested = await call('/api/customer/requests', 'POST', { amountAed: 1500, quoteId: quote.json.quoteId, clientRequestId: 'scenario-happy-path' }, 'Customer');
+  assert.equal(requested.status, 201);
+  const created = await call(`/api/customer/requests/${requested.json.request.requestId}/accept`, 'POST', {}, 'SenderBankMSP');
+  assert.equal(created.status, 200);
+  const remId = created.json.request.remittanceId as string;
+  assert.equal(created.json.remittance.state, 'INITIATED');
 
   // Wrong-org negative check: RegulatorObserverMSP cannot submit compliance
   const regAttempt = await call(`/api/remittances/${remId}/attest`, 'POST', {}, 'RegulatorObserverMSP');
@@ -167,6 +168,8 @@ async function main() {
 
   const credited = await call(`/api/remittances/${remId}/credit`, 'POST', {}, 'IndiaBankMSP');
   assert.equal(credited.json.result.state, 'CREDITED');
+  const customerHistory = await call('/api/customer/requests', 'GET', undefined, 'Customer');
+  assert.equal(customerHistory.json.requests.find((r: any) => r.remittanceId === remId)?.transferState, 'CREDITED');
   console.log(`4. [HAPPY PATH] ${remId} completed all 7 enforced transitions -> CREDITED`);
 
   // 2. Passport Reuse on a second transfer for Tariq (seeded PP-TARIQ-001)
@@ -199,9 +202,11 @@ async function main() {
 
   // 5. Expiry + Tamper detection
   await call('/api/demo/expire-passport', 'POST');
-  const expiredReuse = await call('/api/remittances', 'POST', { profileId: 'tariq-ananya', amountAed: 500 }, 'SenderBankMSP');
+  const expiredQuote = await call('/api/quote', 'POST', { amountAed: 500 }, 'Customer');
+  const expiredRequest = await call('/api/customer/requests', 'POST', { amountAed: 500, quoteId: expiredQuote.json.quoteId, clientRequestId: 'scenario-expired-passport' }, 'Customer');
+  const expiredReuse = await call(`/api/customer/requests/${expiredRequest.json.request.requestId}/accept`, 'POST', {}, 'SenderBankMSP');
   const expiredAttest = await call(
-    `/api/remittances/${expiredReuse.json.result.remittanceId}/attest`,
+    `/api/remittances/${expiredReuse.json.request.remittanceId}/attest`,
     'POST',
     { reusePassport: true },
     'SenderBankMSP',

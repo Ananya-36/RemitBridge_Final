@@ -359,11 +359,6 @@ func (c *RemitBridgeContract) SubmitComplianceAttestation(
 	if err != nil {
 		return nil, err
 	}
-	nowMs, err := txTimestampMs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	var passport CompliancePassport
 	mode := "FRESH_ATTESTATION"
 
@@ -403,6 +398,9 @@ func (c *RemitBridgeContract) SubmitComplianceAttestation(
 
 	if passport.SenderSubjectHash != rec.SenderSubjectHash {
 		return nil, codeError(ErrPassportSubjectMismatch, "passport senderSubjectHash does not match remittance")
+	}
+	if passport.IssuerOrg != OrgSenderBank {
+		return nil, codeError(ErrPassportIssuerUnauthorized, "only Sender Bank may issue this corridor's Compliance Passport")
 	}
 
 	pubKeyRaw, err := ctx.GetStub().GetState(orgKeyPrefix + passport.IssuerOrg)
@@ -500,10 +498,25 @@ func (c *RemitBridgeContract) ValidateBeneficiary(
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(rec.CompliancePassportID) == "" {
+		return nil, codeError(ErrComplianceMissing, "India Bank requires a Compliance Passport before beneficiary validation")
+	}
+	passportRaw, err := ctx.GetStub().GetState(passportKeyPrefix + rec.CompliancePassportID)
+	if err != nil { return nil, err }
+	if len(passportRaw) == 0 { return nil, codeError(ErrPassportNotFound, "Compliance Passport is unavailable to India Bank") }
+	var passport CompliancePassport
+	if err := json.Unmarshal(passportRaw, &passport); err != nil { return nil, err }
+	if passport.IssuerOrg != OrgSenderBank { return nil, codeError(ErrPassportIssuerUnauthorized, "India Bank only accepts a passport issued by Sender Bank") }
+	if passport.SenderSubjectHash != rec.SenderSubjectHash { return nil, codeError(ErrPassportSubjectMismatch, "India Bank passport subject does not match remittance") }
+	if passport.Result != "PASS" { return nil, codeError(ErrComplianceMissing, "India Bank rejected a failed compliance attestation") }
+	pubKeyRaw, err := ctx.GetStub().GetState(orgKeyPrefix + OrgSenderBank)
+	if err != nil { return nil, err }
+	if len(pubKeyRaw) == 0 || !verifyPassportEd25519(&passport, string(pubKeyRaw)) { return nil, codeError(ErrPassportInvalidSig, "India Bank independently rejected the passport signature") }
 	nowMs, err := txTimestampMs(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if passport.ExpiresAt <= nowMs { return nil, codeError(ErrPassportExpired, fmt.Sprintf("passport %s expired at %d", passport.PassportID, passport.ExpiresAt)) }
 	targetState := StateBeneficiaryValidated
 	if !valid {
 		targetState = StateRejected
@@ -571,6 +584,14 @@ func (c *RemitBridgeContract) LockFXRate(
 	}
 	if fxLockExpiresAt <= nowMs {
 		return nil, codeError(ErrFxLockExpired, "FX lock expiry must be in the future")
+	}
+	if rec.OfferedFxQuoteID != "" {
+		if rec.OfferedFxQuoteExpiresAt <= nowMs {
+			return nil, codeError(ErrFxQuoteExpired, "customer-accepted FX quote has expired")
+		}
+		if fxQuoteID != rec.OfferedFxQuoteID || fxRateScaled != rec.FxRateScaled || feeFils != rec.FeeFils || fxLockExpiresAt != rec.OfferedFxQuoteExpiresAt {
+			return nil, codeError(ErrFxQuoteMismatch, "FX lock must match the customer-accepted quote ID, rate, fee, and expiry")
+		}
 	}
 	netFils, payoutPaise, err := ComputePayoutPaise(rec.AmountFils, feeFils, fxRateScaled)
 	if err != nil {

@@ -37,6 +37,8 @@ export interface CreateRemittanceInput {
   feeFils: number;
   fxRateScaled: number;
   privateDataHash?: string;
+  offeredFxQuoteId?: string;
+  offeredFxQuoteExpiresAt?: number;
 }
 
 export interface CreateRemittanceTransient {
@@ -428,6 +430,8 @@ export class DrunixSimulatedEngine {
       netAedFils,
       fxRateScaled: input.fxRateScaled,
       payoutPaise,
+      offeredFxQuoteId: input.offeredFxQuoteId,
+      offeredFxQuoteExpiresAt: input.offeredFxQuoteExpiresAt,
       state: 'INITIATED',
       checksSaved: 0,
       secondsSaved: 0,
@@ -515,6 +519,13 @@ export class DrunixSimulatedEngine {
       throw new ChaincodeError(
         'ERR_PASSPORT_SUBJECT_MISMATCH',
         'Compliance passport senderSubjectHash does not match remittance sender',
+      );
+    }
+
+    if (passportToUse.issuerOrg !== 'SenderBankMSP') {
+      throw new ChaincodeError(
+        'ERR_PASSPORT_ISSUER_UNAUTHORIZED',
+        'Only Sender Bank may issue a Compliance Passport for this corridor.',
       );
     }
 
@@ -701,6 +712,14 @@ export class DrunixSimulatedEngine {
         'ERR_FX_LOCK_EXPIRED',
         'Cannot lock an FX quote whose expiry is already in the past',
       );
+    }
+    if (rec.offeredFxQuoteId) {
+      if (rec.offeredFxQuoteExpiresAt === undefined || rec.offeredFxQuoteExpiresAt <= timestamp) {
+        throw new ChaincodeError('ERR_FX_QUOTE_EXPIRED', 'The customer-accepted FX quote has expired. The customer must review and accept a new quote.');
+      }
+      if (input.fxQuoteId !== rec.offeredFxQuoteId || input.fxRateScaled !== rec.fxRateScaled || input.feeFils !== rec.feeFils || input.fxLockExpiresAt !== rec.offeredFxQuoteExpiresAt) {
+        throw new ChaincodeError('ERR_FX_QUOTE_MISMATCH', 'FX lock must use the exact rate, fees, quote ID, and expiry accepted by the customer.');
+      }
     }
 
     const { netAedFils, payoutPaise } = computePayoutPaise(

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Landmark, ShieldCheck } from 'lucide-react';
 import type { OrgMSP } from '../types';
 
-const ACCOUNTS: Array<{ org: OrgMSP; name: string; username: string; password: string; detail: string }> = [
-  { org: 'SenderBankMSP', name: 'Sender Bank', username: 'sender.demo', password: 'SenderUAE2026!', detail: 'UAE transfer initiation and compliance' },
+const ACCOUNTS: Array<{ org: OrgMSP | 'customer'; name: string; username: string; password: string; detail: string }> = [
+  { org: 'customer', name: 'Customer', username: 'fatima.demo', password: 'FatimaCustomer2026!', detail: 'Request a transfer and track its status' },
+  { org: 'SenderBankMSP', name: 'Sender Bank', username: 'sender.demo', password: 'SenderUAE2026!', detail: 'Review customer requests and compliance' },
   { org: 'IndiaBankMSP', name: 'India Bank', username: 'india.demo', password: 'IndiaBank2026!', detail: 'Beneficiary checks and payout' },
   { org: 'FxProviderMSP', name: 'FX Provider', username: 'fx.demo', password: 'FxDesk2026!', detail: 'Simulated FX quoting and rate locks' },
   { org: 'RegulatorObserverMSP', name: 'Regulator', username: 'regulator.demo', password: 'Regulator2026!', detail: 'Read-only ledger and audit access' },
@@ -50,8 +51,8 @@ export function LoginScreen({ onLogin }: { onLogin: (username: string, password:
           </div>
         </section>
         <section className="p-6 sm:p-10">
-          <div className="flex items-center gap-2 text-sm font-semibold"><Landmark className="h-4 w-4 text-indigo-400" /> Organisation sign in</div>
-          <p className="mt-1 text-xs text-slate-400">Choose a fictional demo account or enter its credentials.</p>
+          <div className="flex items-center gap-2 text-sm font-semibold"><Landmark className="h-4 w-4 text-indigo-400" /> Sign in</div>
+          <p className="mt-1 text-xs text-slate-400">Choose a fictional customer or organisation demo account.</p>
           <div className="mt-5 grid grid-cols-2 gap-2">
             {ACCOUNTS.map((account) => <button key={account.org} onClick={() => choose(account)} className={`rounded-xl border p-3 text-left transition ${selected.org === account.org ? 'border-indigo-400 bg-indigo-500/10' : 'border-slate-700 bg-slate-950/40 hover:border-slate-500'}`}>
               <div className="text-sm font-semibold">{account.name}</div><div className="mt-1 text-[11px] text-slate-400">{account.detail}</div>

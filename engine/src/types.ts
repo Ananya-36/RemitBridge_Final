@@ -23,6 +23,10 @@ export type ChaincodeErrorCode =
   | 'ERR_BENEFICIARY_NOT_VALIDATED'
   | 'ERR_FX_LOCK_MISSING'
   | 'ERR_FX_LOCK_EXPIRED'
+  | 'ERR_FX_QUOTE_EXPIRED'
+  | 'ERR_FX_QUOTE_MISMATCH'
+  | 'ERR_CUSTOMER_REQUEST_REQUIRED'
+  | 'ERR_PASSPORT_ISSUER_UNAUTHORIZED'
   | 'ERR_PASSPORT_EXPIRED'
   | 'ERR_PASSPORT_INVALID_SIG'
   | 'ERR_PASSPORT_NOT_FOUND'
@@ -108,6 +112,8 @@ export interface RemittanceRecord {
   beneficiaryValidationRef?: string;
   fxQuoteId?: string;
   fxLockExpiresAt?: number;
+  offeredFxQuoteId?: string;
+  offeredFxQuoteExpiresAt?: number;
   transitRef?: string;
   settlementRef?: string;
   creditRef?: string;

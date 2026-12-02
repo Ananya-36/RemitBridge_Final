@@ -79,6 +79,7 @@ async function dispatchRaw(
 }
 
 const ACCOUNT_BY_ORG: Record<string, { username: string; password: string }> = {
+  Customer: { username: 'fatima.demo', password: 'FatimaCustomer2026!' },
   SenderBankMSP: { username: 'sender.demo', password: 'SenderUAE2026!' },
   IndiaBankMSP: { username: 'india.demo', password: 'IndiaBank2026!' },
   FxProviderMSP: { username: 'fx.demo', password: 'FxDesk2026!' },
@@ -144,6 +145,36 @@ describe('RemitBridge Backend API', () => {
     const tooSmall = await dispatch(ctx.app, '/api/quote', 'POST', { amountAed: 49.99 });
     expect(tooSmall.status).toBe(400);
     expect(tooSmall.json.code).toBe('ERR_INVALID_AMOUNT');
+  });
+
+  it('routes a customer quote through a duplicate-safe Sender Bank request inbox', async () => {
+    const ctx = createRemitBridgeApp();
+    await ctx.ready;
+    const quote = await dispatch(ctx.app, '/api/quote', 'POST', { amountAed: 1000 }, 'Customer');
+    const requestBody = { amountAed: 1000, quoteId: quote.json.quoteId, clientRequestId: 'test-customer-request' };
+    const first = await dispatch(ctx.app, '/api/customer/requests', 'POST', requestBody, 'Customer');
+    const duplicate = await dispatch(ctx.app, '/api/customer/requests', 'POST', requestBody, 'Customer');
+    expect(first.status).toBe(201);
+    expect(duplicate.json.duplicate).toBe(true);
+    expect(duplicate.json.request.requestId).toBe(first.json.request.requestId);
+    const accepted = await dispatch(ctx.app, `/api/customer/requests/${first.json.request.requestId}/accept`, 'POST', {}, 'SenderBankMSP');
+    expect(accepted.status).toBe(200);
+    expect(accepted.json.remittance.offeredFxQuoteId).toBe(quote.json.quoteId);
+    const customerHistory = await dispatch(ctx.app, '/api/customer/requests', 'GET', undefined, 'Customer');
+    expect(customerHistory.json.requests[0].transferState).toBe('INITIATED');
+    const direct = await dispatch(ctx.app, '/api/remittances', 'POST', { profileId: 'fatima-rohan', amountAed: 1000 }, 'SenderBankMSP');
+    expect(direct.status).toBe(400);
+    expect(direct.json.code).toBe('ERR_CUSTOMER_REQUEST_REQUIRED');
+  });
+
+  it('keeps the customer session valid during the post-login identity check', async () => {
+    const ctx = createRemitBridgeApp();
+    await ctx.ready;
+    const login = await dispatchRaw(ctx.app, '/api/auth/login', 'POST', { username: 'fatima.demo', password: 'FatimaCustomer2026!' });
+    expect(login.status).toBe(200);
+    const me = await dispatchRaw(ctx.app, '/api/auth/me', 'GET', undefined, login.json.token);
+    expect(me.status).toBe(200);
+    expect(me.json.role).toBe('customer');
   });
 
   it('rejects illegal settlement and allows full happy path + passport reuse', async () => {

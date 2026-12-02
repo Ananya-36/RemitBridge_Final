@@ -35,6 +35,9 @@ const (
 	ErrPassportInvalidSig       = "ERR_PASSPORT_INVALID_SIG"
 	ErrPassportNotFound         = "ERR_PASSPORT_NOT_FOUND"
 	ErrPassportSubjectMismatch  = "ERR_PASSPORT_SUBJECT_MISMATCH"
+	ErrPassportIssuerUnauthorized = "ERR_PASSPORT_ISSUER_UNAUTHORIZED"
+	ErrFxQuoteExpired           = "ERR_FX_QUOTE_EXPIRED"
+	ErrFxQuoteMismatch           = "ERR_FX_QUOTE_MISMATCH"
 	ErrAlreadyExists            = "ERR_ALREADY_EXISTS"
 	ErrNotFound                 = "ERR_NOT_FOUND"
 	ErrAlreadyCredited          = "ERR_ALREADY_CREDITED"
@@ -94,6 +97,8 @@ type RemittanceRecord struct {
 	BeneficiaryValidationRef string          `json:"beneficiaryValidationRef,omitempty"`
 	FxQuoteID                string          `json:"fxQuoteId,omitempty"`
 	FxLockExpiresAt          int64           `json:"fxLockExpiresAt,omitempty"`
+	OfferedFxQuoteID         string          `json:"offeredFxQuoteId,omitempty"`
+	OfferedFxQuoteExpiresAt  int64           `json:"offeredFxQuoteExpiresAt,omitempty"`
 	TransitRef               string          `json:"transitRef,omitempty"`
 	SettlementRef            string          `json:"settlementRef,omitempty"`
 	CreditRef                string          `json:"creditRef,omitempty"`

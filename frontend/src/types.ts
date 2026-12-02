@@ -49,6 +49,8 @@ export interface RemittanceRecord {
   beneficiaryValidationRef?: string;
   fxQuoteId?: string;
   fxLockExpiresAt?: number;
+  offeredFxQuoteId?: string;
+  offeredFxQuoteExpiresAt?: number;
   transitRef?: string;
   settlementRef?: string;
   creditRef?: string;

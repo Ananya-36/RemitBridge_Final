@@ -5,15 +5,15 @@ Run:
 ```bash
 npm run demo
 ```
-Open `http://localhost:5173` and sign in with `sender.demo` / `SenderUAE2026!`. Note the amber banner explicitly states `SIMULATION MODE - ledger engine mimics Drunix semantics; not a live Drunix network`.
+Open `http://localhost:5173` and sign in with `fatima.demo` / `FatimaCustomer2026!`. Note the amber banner explicitly states `SIMULATION MODE - ledger engine mimics Drunix semantics; not a live Drunix network`.
 
 ---
 
 ## Beat 1 (0:00 – 0:45): Happy Path & Deterministic FX
-1. Sign in as **Sender Bank**.
-2. In **Send Money**, pick **Fatima Al Zahra -> Rohan Kulkarni**, enter `1500` AED, and point out the live integer quote (`FxAdapter [SIMULATED]`) showing the exact fee breakdown and deterministic INR payout **before** confirming.
-3. Click **Run full happy path** (or step through **Sender Bank → India Bank → FX Provider → India Bank**).
-4. Point to the **Live Timeline**: all 7 enforced transitions (`INITIATED -> COMPLIANCE_CLEARED -> BENEFICIARY_VALIDATED -> FX_LOCKED -> FUNDS_IN_TRANSIT -> SETTLED -> CREDITED`) show acting MSP org, tx ID, block number, and timestamp.
+1. Sign in as **Fatima Al Zahra** and enter `1500` AED. Point out the integer quote (rate, both fees, payout, quote ID, expiry), then submit the request.
+2. Sign out and sign in as **Sender Bank**. Accept the request from **Incoming Customer Requests**; the ledger record keeps the customer-confirmed quote.
+3. Complete compliance, India Bank validation, FX lock, transit, settlement and credit using each organisation dashboard. The India Bank validation endpoint independently verifies passport issuer, subject, result, Ed25519 signature and expiry.
+4. Point to the **Live Timeline**: all 7 transitions (`INITIATED -> COMPLIANCE_CLEARED -> BENEFICIARY_VALIDATED -> FX_LOCKED -> FUNDS_IN_TRANSIT -> SETTLED -> CREDITED`) show acting MSP, tx ID, block number and timestamp.
 
 ## Beat 2 (0:45 – 1:25): Enforced State Machine (Illegal Settlement Rejected)
 1. Click **Attempt illegal settlement** in Demo Controls.

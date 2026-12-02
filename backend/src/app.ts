@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   ChaincodeError,
   sha256Hex,
+  verifyPassportSignature,
   type BeneficiaryPrivatePayload,
   type OrgMSP,
   type SenderPrivatePayload,
@@ -23,11 +24,13 @@ const VALID_ORGS = new Set<OrgMSP>([
   'RegulatorObserverMSP',
 ]);
 
-const DEMO_ACCOUNTS: Record<string, { password: string; org: OrgMSP; displayName: string }> = {
-  'sender.demo': { password: 'SenderUAE2026!', org: 'SenderBankMSP', displayName: 'Sender Bank' },
-  'india.demo': { password: 'IndiaBank2026!', org: 'IndiaBankMSP', displayName: 'India Bank' },
-  'fx.demo': { password: 'FxDesk2026!', org: 'FxProviderMSP', displayName: 'FX Provider' },
-  'regulator.demo': { password: 'Regulator2026!', org: 'RegulatorObserverMSP', displayName: 'Regulator / Observer' },
+type DemoSession = { kind: 'org'; org: OrgMSP; displayName: string } | { kind: 'customer'; profileId: string; displayName: string };
+const DEMO_ACCOUNTS: Record<string, { password: string; session: DemoSession }> = {
+  'sender.demo': { password: 'SenderUAE2026!', session: { kind: 'org', org: 'SenderBankMSP', displayName: 'Sender Bank' } },
+  'india.demo': { password: 'IndiaBank2026!', session: { kind: 'org', org: 'IndiaBankMSP', displayName: 'India Bank' } },
+  'fx.demo': { password: 'FxDesk2026!', session: { kind: 'org', org: 'FxProviderMSP', displayName: 'FX Provider' } },
+  'regulator.demo': { password: 'Regulator2026!', session: { kind: 'org', org: 'RegulatorObserverMSP', displayName: 'Regulator / Observer' } },
+  'fatima.demo': { password: 'FatimaCustomer2026!', session: { kind: 'customer', profileId: 'fatima-rohan', displayName: 'Fatima Al Zahra' } },
 };
 
 function parseOrg(_req: Request, res: Response): OrgMSP {
@@ -64,6 +67,13 @@ export interface AppContext {
   ready: Promise<void>;
 }
 
+type CustomerRequest = {
+  requestId: string; clientRequestId: string; profileId: string; customerName: string;
+  amountFils: number; quote: ReturnType<FxAdapter['quote']>;
+  status: 'PENDING_REVIEW' | 'PROCESSING' | 'ACCEPTED' | 'REJECTED'; createdAt: number;
+  remittanceId?: string; rejectionReason?: string; transferState?: string;
+};
+
 export function createRemitBridgeApp(opts?: {
   ledger?: LedgerAdapter;
   autoSeed?: boolean;
@@ -72,18 +82,24 @@ export function createRemitBridgeApp(opts?: {
   app.use(cors());
   app.use(express.json());
 
-  const sessions = new Map<string, OrgMSP>();
+  const sessions = new Map<string, DemoSession>();
   app.use('/api', (req, res, next) => {
     if (req.path === '/health' || (req.path === '/auth/login' && req.method === 'POST')) return next();
     const bearer = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
     const token = bearer ?? (typeof req.query.token === 'string' ? req.query.token : undefined);
-    const org = token ? sessions.get(token) : undefined;
-    if (!org) {
+    const session = token ? sessions.get(token) : undefined;
+    if (!session) {
       res.status(401).json({ ok: false, code: 'ERR_UNAUTHENTICATED', message: 'A valid demo login session is required.' });
       return;
     }
-    res.locals.authOrg = org;
-    if (req.path.startsWith('/demo/') && org !== 'SenderBankMSP') {
+    res.locals.authOrg = session.kind === 'org' ? session.org : undefined;
+    res.locals.authSession = session;
+    const customerPath = req.path.startsWith('/customer/') || req.path === '/quote' || req.path.startsWith('/auth/');
+    if (session.kind === 'customer' && !customerPath) {
+      res.status(403).json({ ok: false, code: 'ERR_WRONG_ORG', message: 'Customer sessions cannot perform organisation operations.' });
+      return;
+    }
+    if (req.path.startsWith('/demo/') && (session.kind !== 'org' || session.org !== 'SenderBankMSP')) {
       res.status(403).json({ ok: false, code: 'ERR_WRONG_ORG', message: 'Simulation controls are available only to the Sender Bank demo operator.' });
       return;
     }
@@ -92,6 +108,8 @@ export function createRemitBridgeApp(opts?: {
 
   const ledger = opts?.ledger ?? createLedgerAdapter();
   const fx = new FxAdapter();
+  const customerRequests = new Map<string, CustomerRequest>();
+  const requestIdempotency = new Map<string, string>();
   const npci = new NpciAdapter();
   const compliance = new ComplianceAdapter();
 
@@ -125,12 +143,13 @@ export function createRemitBridgeApp(opts?: {
       return;
     }
     const token = randomUUID();
-    sessions.set(token, account.org);
-    res.json({ token, org: account.org, displayName: account.displayName });
+    sessions.set(token, account.session);
+    res.json({ token, ...(account.session.kind === 'org' ? { org: account.session.org } : { role: 'customer' }), displayName: account.session.displayName });
   });
 
   app.get('/api/auth/me', (req, res) => {
-    res.json({ org: res.locals.authOrg });
+    const session = res.locals.authSession as DemoSession;
+    res.json(session.kind === 'org' ? { role: 'org', org: session.org, displayName: session.displayName } : { role: 'customer', displayName: session.displayName });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -196,6 +215,81 @@ export function createRemitBridgeApp(opts?: {
       res.json(quote);
     }),
   );
+
+  app.get('/api/customer/profile', (req, res, next) => {
+    try {
+      const session = res.locals.authSession as DemoSession;
+      if (session.kind !== 'customer') throw new ChaincodeError('ERR_WRONG_ORG', 'Customer sign in required.');
+      const profile = DEMO_PROFILES.find((p) => p.id === session.profileId)!;
+      res.json({ customerName: profile.senderPrivate.senderName, beneficiaryName: profile.beneficiaryPrivate.beneficiaryName, beneficiaryBank: profile.beneficiaryPrivate.bankName });
+    } catch (e) { next(e); }
+  });
+
+  app.get('/api/customer/requests', asyncHandler(async (req, res) => {
+    const session = res.locals.authSession as DemoSession;
+    const records = await ledger.listRemittances();
+    const withTransferState = (items: CustomerRequest[]) => items.map((item) => ({
+      ...item,
+      transferState: item.remittanceId ? records.find((record) => record.remittanceId === item.remittanceId)?.state : undefined,
+    }));
+    if (session.kind === 'customer') {
+      res.json({ requests: withTransferState([...customerRequests.values()].filter((r) => r.profileId === session.profileId)) });
+      return;
+    }
+    if (session.org !== 'SenderBankMSP') throw new ChaincodeError('ERR_WRONG_ORG', 'Only Sender Bank can review incoming customer requests.');
+    res.json({ requests: withTransferState([...customerRequests.values()].sort((a, b) => b.createdAt - a.createdAt)) });
+  }));
+
+  app.post('/api/customer/requests', (req, res, next) => {
+    try {
+      const session = res.locals.authSession as DemoSession;
+      if (session.kind !== 'customer') throw new ChaincodeError('ERR_WRONG_ORG', 'Customer sign in required.');
+      const amountFils = parseAmountFils(req.body?.amountAed);
+      const quote = fx.getQuote(String(req.body?.quoteId ?? ''), ledger.now(), amountFils);
+      const clientRequestId = String(req.body?.clientRequestId ?? '').trim();
+      if (!clientRequestId) throw new ChaincodeError('ERR_INVALID_INPUT', 'clientRequestId is required for duplicate protection.');
+      const priorId = requestIdempotency.get(`${session.profileId}:${clientRequestId}`);
+      if (priorId) { res.json({ request: customerRequests.get(priorId), duplicate: true }); return; }
+      const requestId = `CR-${randomUUID()}`;
+      const request: CustomerRequest = { requestId, clientRequestId, profileId: session.profileId, customerName: 'Fatima Al Zahra', amountFils, quote, status: 'PENDING_REVIEW', createdAt: ledger.now() };
+      customerRequests.set(requestId, request);
+      requestIdempotency.set(`${session.profileId}:${clientRequestId}`, requestId);
+      broadcast('customer-request', { requestId, status: request.status });
+      res.status(201).json({ request });
+    } catch (e) { next(e); }
+  });
+
+  app.post('/api/customer/requests/:id/:decision', asyncHandler(async (req, res) => {
+    const session = res.locals.authSession as DemoSession;
+    if (session.kind !== 'org' || session.org !== 'SenderBankMSP') throw new ChaincodeError('ERR_WRONG_ORG', 'Only Sender Bank may process customer requests.');
+    const request = customerRequests.get(String(req.params.id));
+    if (!request) throw new ChaincodeError('ERR_NOT_FOUND', 'Customer request not found.');
+    if (req.params.decision === 'reject') {
+      if (request.status !== 'PENDING_REVIEW') throw new ChaincodeError('ERR_INVALID_TRANSITION', 'Only pending requests can be rejected.');
+      request.status = 'REJECTED'; request.rejectionReason = String(req.body?.reason ?? 'Sender Bank declined the request.');
+      res.json({ request }); return;
+    }
+    if (req.params.decision !== 'accept') throw new ChaincodeError('ERR_INVALID_INPUT', 'Decision must be accept or reject.');
+    if (request.status === 'ACCEPTED' && request.remittanceId) { res.json({ request, duplicate: true }); return; }
+    if (request.status !== 'PENDING_REVIEW') throw new ChaincodeError('ERR_INVALID_TRANSITION', 'Only pending requests can be accepted.');
+    request.status = 'PROCESSING';
+    try {
+      const quote = fx.getQuote(request.quote.quoteId, ledger.now(), request.amountFils);
+      const profile = DEMO_PROFILES.find((p) => p.id === request.profileId)!;
+      const remittanceId = `REM-${randomUUID().slice(0, 8).toUpperCase()}`;
+      const created = await ledger.createRemittance('SenderBankMSP', {
+        remittanceId, senderSubjectHash: profile.senderSubjectHash, beneficiaryHash: profile.beneficiaryHash,
+        amountFils: quote.amountFils, feeFils: quote.feeBreakdown.totalFeeFils, fxRateScaled: quote.fxRateScaled,
+        offeredFxQuoteId: quote.quoteId, offeredFxQuoteExpiresAt: quote.expiresAt,
+      }, { senderPrivate: profile.senderPrivate, beneficiaryPrivate: profile.beneficiaryPrivate });
+      request.status = 'ACCEPTED'; request.remittanceId = remittanceId;
+      broadcast('state-updated', { remittanceId, state: created.result.state });
+      res.json({ request, remittance: created.result });
+    } catch (err) {
+      request.status = 'PENDING_REVIEW';
+      throw err;
+    }
+  }));
 
   app.get(
     '/api/remittances',
@@ -304,6 +398,8 @@ export function createRemitBridgeApp(opts?: {
     '/api/remittances',
     asyncHandler(async (req, res) => {
       const callerOrg = requireOrg(req, res, 'SenderBankMSP');
+      void callerOrg;
+      throw new ChaincodeError('ERR_CUSTOMER_REQUEST_REQUIRED', 'Create transfers through a customer-confirmed request; Sender Bank may only accept or reject that request.');
       const profile = DEMO_PROFILES.find((p) => p.id === req.body?.profileId);
 
       const senderPrivate: SenderPrivatePayload = req.body?.senderPrivate ??
@@ -424,6 +520,14 @@ export function createRemitBridgeApp(opts?: {
     asyncHandler(async (req, res) => {
       const id = String(req.params.id);
       const callerOrg = requireOrg(req, res, 'IndiaBankMSP');
+      const remittance = await ledger.queryRemittance(id);
+      if (!remittance.compliancePassportId) throw new ChaincodeError('ERR_COMPLIANCE_MISSING', 'Sender Bank Compliance Passport is required before beneficiary verification.');
+      const passport = (await ledger.listPassports()).find((p) => p.passportId === remittance.compliancePassportId);
+      if (!passport) throw new ChaincodeError('ERR_PASSPORT_NOT_FOUND', 'Compliance Passport is unavailable.');
+      if (passport.issuerOrg !== 'SenderBankMSP') throw new ChaincodeError('ERR_PASSPORT_ISSUER_UNAUTHORIZED', 'India Bank only accepts a passport issued by Sender Bank.');
+      if (passport.senderSubjectHash !== remittance.senderSubjectHash || passport.result !== 'PASS' || passport.expiresAt <= ledger.now()) throw new ChaincodeError('ERR_PASSPORT_INVALID_SIG', 'India Bank verification failed: subject, result, or expiry is invalid.');
+      const senderIdentity = (await ledger.getOrgIdentities()).SenderBankMSP;
+      if (!senderIdentity || !verifyPassportSignature(passport, senderIdentity.publicKeyBase64)) throw new ChaincodeError('ERR_PASSPORT_INVALID_SIG', 'India Bank independently rejected the Compliance Passport signature.');
       const priv = await ledger.getPrivateDataForOrg(id, 'IndiaBankMSP');
       const benEntry = priv.visibleCollections.find(
         (c) => c.collection === 'IndiaBankPrivateCollection',
@@ -455,12 +559,8 @@ export function createRemitBridgeApp(opts?: {
       const id = String(req.params.id);
       const callerOrg = requireOrg(req, res, 'FxProviderMSP');
       const rec = await ledger.queryRemittance(id);
-      const ttlSeconds = Number(req.body?.ttlSeconds ?? 120);
-      if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 600) {
-        throw new ChaincodeError('ERR_INVALID_TTL', 'FX lock duration must be from 1 to 600 seconds.');
-      }
-      const quote = fx.quote(rec.amountFils, ledger.now(), ttlSeconds);
-
+      if (!rec.offeredFxQuoteId) throw new ChaincodeError('ERR_FX_QUOTE_MISMATCH', 'This remittance has no customer-accepted FX quote.');
+      const quote = fx.getQuote(rec.offeredFxQuoteId, ledger.now(), rec.amountFils);
       const invokeRes = await ledger.lockFXRate(callerOrg, {
         remittanceId: id,
         fxQuoteId: quote.quoteId,

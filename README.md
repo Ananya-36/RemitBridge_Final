@@ -98,12 +98,17 @@ npm run reset
 
 For the presenter walkthrough, see [`docs/demo-script.md`](docs/demo-script.md).
 
+## Customer Journey
+
+Sign in as the demo customer to request an AED-to-INR transfer. The portal displays the simulated rate, corridor fee, spread fee, payout, quote ID, and expiry. Confirmation creates a pending customer request; Sender Bank must accept or reject it. A Sender Bank cannot create a transfer directly from the old direct-create API. Acceptance creates the ledger record with the exact customer-accepted quote, and FX lock rejects a changed or expired quote. Request and idempotency records are currently held in memory and reset when the backend restarts.
+
 ## Demo Login Accounts
 
 The login screen provides four fictional local prototype accounts:
 
-| Organisation | Username | Password |
+| Demo account | Username | Password |
 |---|---|---|
+| Customer (Fatima Al Zahra) | `fatima.demo` | `FatimaCustomer2026!` |
 | Sender Bank | `sender.demo` | `SenderUAE2026!` |
 | India Bank | `india.demo` | `IndiaBank2026!` |
 | FX Provider | `fx.demo` | `FxDesk2026!` |
@@ -113,6 +118,6 @@ The app issues in-memory bearer sessions and derives the acting organisation fro
 
 ## Role Workspaces and Simulation Limits
 
-Sender Bank can initiate transfers, submit compliance attestations, mark funds in transit, and issue refunds. India Bank can validate beneficiaries, reject or settle eligible payouts, confirm credits, and raise disputes. FX Provider can lock simulated quotes. The Regulator can inspect the audit view and public ledger. State transitions are still validated by the existing ledger state machine; a UI action is never treated as a successful transition until the backend records it.
+Sender Bank reviews customer requests, submits compliance attestations, marks funds in transit, and issues refunds. India Bank independently verifies the Sender Bank's signed, unexpired PASS passport before simulated beneficiary validation, and can settle/confirm eligible payouts. FX Provider locks only the quote accepted by the customer. The Regulator can inspect the audit view and public ledger. State transitions are validated by the backend ledger state machine; a UI action is never treated as a successful transition until recorded.
 
 FX, NPCI validation and payout references are simulated. Login is local demo authentication. The TypeScript ledger is in memory, and there is no live bank, payment rail, FX provider, or Drunix network connection. Do not use real customer or account information in this prototype.
