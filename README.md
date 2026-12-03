@@ -1,5 +1,7 @@
 # RemitBridge — UAE → India Cross-Border Remittance Coordination Layer
 
+**Demo video:** [Watch the RemitBridge demo](https://drive.google.com/file/d/1uOPe0taSyCTk2E0nCUQzg3RGwwec1RhD/view?usp=sharing)
+
 **RemitBridge** is a cross-border remittance coordination prototype (UAE → India corridor) designed for **NPCI's Drunix** (multi-org permissioned Hyperledger Fabric fork featuring Lite/Committing peer split, stateless validation service, optional YugabyteDB state DB, KeyDB transient store for private data, Go chaincode, and Fabric Gateway).
 
 > **Honesty Notice**: By default (`LEDGER_MODE=simulated`), the running app uses `/engine`, an in-memory TypeScript ledger engine that enforces the exact same state machine, Ed25519 Compliance Passports, hash-chained blocks, and org-scoped private data collections as `/chaincode`. **It is not connected to a live Drunix network** in this standalone demo, and the UI displays a permanent `SIMULATION MODE` banner in the header.
